@@ -297,7 +297,7 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         var argument = field.GetAnnotatedNodes(ModelArgument).OfType<TypeSyntax>().FirstOrDefault();
 
         return argument is not null && (argument.ContainsDiagnostics ||
-            semantic.GetTypeInfo(argument, token).Type is not { IsStatic: false } type || !IsResolved(type));
+            semantic.GetTypeInfo(argument, token).Type is not { } type || !IsResolved(type));
     }
 
     private static void Generate(
@@ -375,7 +375,7 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
     {
         if (!field.ContainsDiagnostics &&
             semantic.GetDeclaredSymbol(field.Declaration.Variables[0], token) is IFieldSymbol symbol &&
-            !symbol.Type.IsStatic && IsResolved(symbol.Type))
+            IsResolved(symbol.Type))
         {
             if (!isBase)
             {
@@ -395,15 +395,16 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
     }
 
     // Requesting compilation diagnostics for every probe also binds unrelated code on each edit.
-    private static bool IsResolved(ITypeSymbol type)
+    private static bool IsResolved(ITypeSymbol type, bool isContainingType = false)
     {
         return type switch
         {
             IErrorTypeSymbol => false,
             IArrayTypeSymbol array => IsResolved(array.ElementType),
-            INamedTypeSymbol named => !named.IsRefLikeType && named.SpecialType != SpecialType.System_Void
-                && named.TypeArguments.All(IsResolved)
-                && (named.ContainingType is null || IsResolved(named.ContainingType)),
+            INamedTypeSymbol named => (!named.IsStatic || isContainingType)
+                && !named.IsRefLikeType && named.SpecialType != SpecialType.System_Void
+                && named.TypeArguments.All(static argument => IsResolved(argument))
+                && (named.ContainingType is null || IsResolved(named.ContainingType, isContainingType: true)),
             IDynamicTypeSymbol => true,
             _ => false,
         };

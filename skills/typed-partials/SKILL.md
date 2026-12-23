@@ -109,6 +109,7 @@ Excluded `_ViewImports.cshtml` files still supply imports.
 ## Resolve build diagnostics
 
 * `ATP001`: Check the reported `@model` or `@inherits` against Razor imports. Try a fully qualified type.
+  A static class can contain a model type but can't itself be a model, array element or generic argument.
   Types emitted by other generators in the same compilation aren't visible.
 * `ATP002`: Compare the conflicting paths. `Alert.cshtml` and `_Alert.cshtml` produce the same
   name, and invalid identifier characters become `_`. Rename or exclude one conflicting view.

@@ -48,6 +48,7 @@ internal sealed partial class TypedPartialsGeneratorTests
     [Arguments("int[][]", "int[][]")]
     [Arguments("Models.Row.Nested", "global::Models.Row.Nested")]
     [Arguments("Models.Catalog.Item", "global::Models.Catalog.Item")]
+    [Arguments("Models.Catalog.Item[]", "global::Models.Catalog.Item[]")]
     [Arguments("global::Models.Row", "global::Models.Row")]
     [Arguments("IEnumerable<Models.Row>", "global::System.Collections.Generic.IEnumerable<global::Models.Row>")]
     [Arguments("List<int?>", "global::System.Collections.Generic.List<int?>")]
@@ -96,6 +97,8 @@ internal sealed partial class TypedPartialsGeneratorTests
 
     [Test]
     [Arguments("@model List<Missing>")]
+    [Arguments("@model Models.Catalog[]")]
+    [Arguments("@model List<Models.Catalog>")]
     [Arguments("@model Dictionary<int, (string Text, Missing[] Rows)>")]
     [Arguments("@model Span<int>")]
     [Arguments("@model")]

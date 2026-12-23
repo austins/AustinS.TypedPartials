@@ -132,7 +132,7 @@ or streaming with `RenderPartialAsync`. To run a view component's logic, use
 
 | Code | What to check |
 | --- | --- |
-| `ATP001` | Check imports or fully qualify the type in `@model` or `@inherits`. Types emitted by other generators in the same compilation aren't visible. |
+| `ATP001` | Check imports or fully qualify the type in `@model` or `@inherits`. Static classes can't be models, array elements or generic arguments. Types emitted by other generators in the same compilation aren't visible. |
 | `ATP002` | Rename or exclude views that generate the same member, such as `Alert.cshtml` and `_Alert.cshtml`. Check duplicate links and paths that differ only by case. MVC ignores case even on Linux. |
 | `ATP003` | Use C# 14 or later for extension properties. |
 | `ATP004` | Set `typedpartials.include` to `true`, `false` or `unset`. Invalid values fall back to the filename convention. |

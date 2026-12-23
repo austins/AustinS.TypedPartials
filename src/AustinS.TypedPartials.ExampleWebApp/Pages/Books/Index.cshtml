@@ -1,0 +1,21 @@
+@page "/books"
+@using AustinS.TypedPartials.ExampleWebApp.Pages.Books
+@{
+    ViewData["Catalog"] = "Local catalog";
+    var first = new Book("Razor & C#", "Second edition", BookFormat.Print, 240, ["Razor", "MVC"]);
+    var second = new Book("Collections", null, BookFormat.Digital, null, []);
+}
+
+<h1>Books</h1>
+
+@await Html.Partials.Pages.Books.ShelfAsync(new("Development", [first, second]))
+@await Html.Partials.Pages.Books.RatingAsync((Score: 4, Maximum: 5))
+
+@await Html.Partials.Pages.Books.IndexByTopicAsync(new Dictionary<string, List<Book>>
+{
+    ["Web"] = [first],
+    ["C#"] = [first, second]
+})
+
+@await Html.Partials.Pages.Books.MetadataAsync(new { Source = ViewData["Catalog"] })
+@await Html.Partials.Pages.Books.IdentifierAsync(42)

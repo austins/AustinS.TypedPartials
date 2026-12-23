@@ -1,0 +1,6 @@
+@model IReadOnlyDictionary<string, List<AustinS.TypedPartials.ExampleWebApp.Pages.Books.Book>>
+
+@foreach (var topic in Model)
+{
+    <p>@topic.Key: @topic.Value.Count</p>
+}

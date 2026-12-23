@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+    <PropertyGroup>
+        <IsPackable>false</IsPackable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../AustinS.TypedPartials/AustinS.TypedPartials.csproj"
+                          OutputItemType="Analyzer" ReferenceOutputAssembly="false"/>
+        <PackageReference Include="Microsoft.AspNetCore.Razor.Language" Version="6.0.36"
+                          GeneratePathProperty="true" PrivateAssets="all" ExcludeAssets="all"/>
+        <Analyzer Include="$(PkgMicrosoft_AspNetCore_Razor_Language)/lib/netstandard2.0/Microsoft.AspNetCore.Razor.Language.dll"/>
+    </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+@page
+@using AustinS.TypedPartials.ExampleWebApp.Pages.Shared
+@model AustinS.TypedPartials.ExampleWebApp.Pages.IndexPage
+
+@await Html.Partials.Pages.Shared.AlertAsync("Hello from Razor Pages")
+@await Html.Partials.Pages.Shared.AlertAsync(new ValidationAlert())
+@await Html.Partials.Views.Shared.LinksAsync([("Controller", "/example"), ("Page handler", "/?handler=Alert"), ("Model examples", "/books")])
+@await Html.Partials.Areas.Admin.Pages.Shared.FooterAsync()

@@ -1,0 +1,3 @@
+@inherits Microsoft.AspNetCore.Mvc.Razor.RazorPage<int?>
+
+<p>@(Model is { } count ? $"{count} pages" : "Unpaginated")</p>

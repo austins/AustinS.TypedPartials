@@ -1,0 +1,2 @@
+[Pages/Books/*.cshtml]
+typedpartials.include = true

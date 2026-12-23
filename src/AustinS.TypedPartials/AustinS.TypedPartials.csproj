@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <PropertyGroup>
+        <TargetFramework>netstandard2.0</TargetFramework>
+        <Features>strict</Features>
+        <IsRoslynComponent>true</IsRoslynComponent>
+        <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+        <IncludeBuildOutput>false</IncludeBuildOutput>
+        <DevelopmentDependency>true</DevelopmentDependency>
+        <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+        <Description>Compile-time checked partial views for ASP.NET Core Razor Pages and MVC.</Description>
+        <Authors>Austin S.</Authors>
+        <Copyright>Austin S.</Copyright>
+        <PackageProjectUrl>https://github.com/austins/AustinS.TypedPartials</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/austins/AustinS.TypedPartials</RepositoryUrl>
+        <PackageTags>aspnetcore razor mvc partials source-generator</PackageTags>
+        <PackageLicenseFile>LICENSE</PackageLicenseFile>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" PrivateAssets="all"/>
+        <PackageReference Include="Microsoft.AspNetCore.Razor.Language" Version="6.0.36" GeneratePathProperty="true" PrivateAssets="all"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <AdditionalFiles Include="AnalyzerReleases.*.md"/>
+        <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs"/>
+        <None Include="$(PkgMicrosoft_AspNetCore_Razor_Language)/lib/netstandard2.0/Microsoft.AspNetCore.Razor.Language.dll" Pack="true" PackagePath="analyzers/dotnet/cs"/>
+        <None Include="..\..\LICENSE" Pack="true" PackagePath="\"/>
+        <None Include="..\..\README.md" Pack="true" PackagePath="\"/>
+    </ItemGroup>
+</Project>

@@ -1,0 +1,13 @@
+@model AustinS.TypedPartials.ExampleWebApp.Pages.Books.Shelf<AustinS.TypedPartials.ExampleWebApp.Pages.Books.Book>
+@{
+    ViewData["Catalog"] = $"{ViewData["Catalog"]} ({Model.Items.Count} books)";
+}
+
+<h2>@Model.Title</h2>
+
+@foreach (var book in Model.Items)
+{
+    @await Html.Partials.Pages.Books.BookAsync(book)
+}
+
+@await Html.Partials.Shared.FooterAsync()

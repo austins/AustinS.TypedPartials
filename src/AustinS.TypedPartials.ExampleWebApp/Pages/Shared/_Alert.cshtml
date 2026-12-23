@@ -1,0 +1,12 @@
+@using AustinS.TypedPartials.ExampleWebApp.Pages.Shared
+@model AustinS.TypedPartials.ExampleWebApp.Pages.Shared.AlertContent
+
+@switch (Model)
+{
+    case string message:
+        <p>@message</p>
+        break;
+    case ValidationAlert:
+        @Html.ValidationSummary(true)
+        break;
+}

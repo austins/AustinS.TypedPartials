@@ -1,0 +1,41 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
+    <File Path=".gitignore" />
+    <File Path="AGENTS.md" />
+    <File Path="DEVELOPMENT.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="nuget.config" />
+    <File Path="README.md" />
+    <File Path="renovate.json" />
+  </Folder>
+  <Folder Name="/Solution Items/.github/" />
+  <Folder Name="/Solution Items/.github/actions/" />
+  <Folder Name="/Solution Items/.github/actions/setup-dotnet-environment/">
+    <File Path=".github/actions/setup-dotnet-environment/action.yml" />
+  </Folder>
+  <Folder Name="/Solution Items/.github/workflows/">
+    <File Path=".github/workflows/deploy.yml" />
+    <File Path=".github/workflows/main.yml" />
+    <File Path=".github/workflows/pr.yml" />
+    <File Path=".github/workflows/test.yml" />
+  </Folder>
+  <Folder Name="/Solution Items/skills/" />
+  <Folder Name="/Solution Items/skills/typed-partials/">
+    <File Path="skills/typed-partials/SKILL.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/AustinS.TypedPartials.ExampleWebApp/AustinS.TypedPartials.ExampleWebApp.csproj" />
+    <Project Path="src/AustinS.TypedPartials/AustinS.TypedPartials.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <File Path="tests/TestProject.props" />
+    <File Path="tests/.editorconfig" />
+    <Project Path="tests/AustinS.TypedPartials.Tests.Integration/AustinS.TypedPartials.Tests.Integration.csproj" />
+    <Project Path="tests/AustinS.TypedPartials.Tests.Shared/AustinS.TypedPartials.Tests.Shared.csproj" />
+    <Project Path="tests/AustinS.TypedPartials.Tests.Unit/AustinS.TypedPartials.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

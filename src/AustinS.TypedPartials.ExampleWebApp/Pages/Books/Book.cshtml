@@ -1,0 +1,9 @@
+@model AustinS.TypedPartials.ExampleWebApp.Pages.Books.Book
+
+<article>
+    <h3>@Model.Title</h3>
+    @await Html.Partials.Pages.Books.SubtitleAsync(Model.Subtitle)
+    @await Html.Partials.Pages.Books.FormatAsync(Model.Format)
+    @await Html.Partials.Pages.Books.PageCountAsync(Model.Pages)
+    @await Html.Partials.Pages.Books.KeywordsAsync(Model.Keywords)
+</article>

@@ -19,6 +19,9 @@ internal sealed class CompilationTests
             new("/Views/_Spaced.cshtml", "@inherits CustomPage<TModel>  \n@model int"),
             new("/Views/_Badge.cshtml", "@inherits global::Microsoft.AspNetCore.Mvc.Razor.RazorPage<string>"),
             new("/Shared/_Row.cshtml", "@inherits RowPage"),
+            new("/Shared/_Plain.cshtml", "@inherits Microsoft.AspNetCore.Mvc.Razor.RazorPage"),
+            new("/Pages/_ViewImports.cshtml", "@inherits PlainPage"),
+            new("/Pages/_Banner.cshtml", "Banner"),
             new("/Shared/_Message.cshtml", "@inherits TModelWrapper"),
             new("/Shared/_Nested.cshtml", "@inherits CustomPage<TModel[]>"),
             new("/Shared/_Multiple.cshtml", "@inherits PairPage<int, TModel>"),
@@ -32,6 +35,7 @@ internal sealed class CompilationTests
             public sealed class TModel;
             public abstract class PairPage<T, U> : RazorPage<U>;
             public abstract class RowPage : CustomPage<int>;
+            public abstract class PlainPage : RazorPage;
             public abstract class TModelWrapper : RazorPage<dynamic>;
             namespace Models { public sealed class TModel; }
             public sealed class Home : Microsoft.AspNetCore.Mvc.Controller
@@ -43,6 +47,8 @@ internal sealed class CompilationTests
                     this.Partials.Views.Spaced(1);
                     this.Partials.Views.Badge("text");
                     this.Partials.Shared.Row(42);
+                    this.Partials.Shared.Plain();
+                    this.Partials.Pages.Banner();
                     this.Partials.Shared.Message("text");
                     this.Partials.Shared.Nested(new TModel[0]);
                     this.Partials.Shared.Multiple(new TModel());

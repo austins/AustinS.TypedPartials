@@ -52,6 +52,7 @@ public IActionResult OnGetAlert()
   Pass a tuple as one argument, as in `AlertAsync(("Saved", false))`. For a nullable model
   with no value, pass `null` explicitly.
 * Omit the argument for untyped partials. In Razor, this passes the caller's model.
+  This includes partials that inherit from `RazorPage` without a `RazorPage<T>` in the chain.
 * For `@inherits CustomPage<TModel>`, Razor substitutes the view's model only for an exact
   `<TModel>` suffix. Without `@model`, an implicit `dynamic` takes no argument. An explicit
   `RazorPage<dynamic>` requires one. In nested or multi-argument types, resolve `TModel`

@@ -110,7 +110,8 @@ also shows generic records, nested collections and a C# 15 union.
 ### Inherited models
 
 With `@inherits`, the helper uses the model type from `RazorPage<T>` in the inheritance
-chain. Both `@model` and `@inherits` can come from `_ViewImports.cshtml`.
+chain. If the chain reaches non-generic `RazorPage` without passing through `RazorPage<T>`,
+the helper takes no argument. Both `@model` and `@inherits` can come from `_ViewImports.cshtml`.
 
 Razor substitutes the view's model for the exact suffix `<TModel>`, as in
 `@inherits CustomPage<TModel>`. An implicit `dynamic` model needs no argument.

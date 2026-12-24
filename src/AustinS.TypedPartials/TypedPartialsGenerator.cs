@@ -267,12 +267,12 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
 
                 var field = batch.Declaration?.Members[i] as FieldDeclarationSyntax;
 
-                var type = semantic is not null && field is not null
+                var (resolved, type) = semantic is not null && field is not null
                     ? ResolveModel(field, semantic, probe.Inherits is not null, razorPage, cancellationToken)
-                    : null;
+                    : default;
 
                 var error = BindingError.None;
-                if (type is null && probe.RequiresBinding)
+                if (!resolved && probe.RequiresBinding)
                 {
                     var invalidModel = probe.Inherits is null || (probe.Model is not null && field is not null &&
                         semantic is not null && HasInvalidArgument(field, semantic, cancellationToken));
@@ -366,7 +366,7 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         context.AddSource("TypedPartials.g.cs", Folder.Render(folders));
     }
 
-    private static string? ResolveModel(
+    private static (bool Resolved, string? Type) ResolveModel(
         FieldDeclarationSyntax field,
         SemanticModel semantic,
         bool isBase,
@@ -379,19 +379,27 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         {
             if (!isBase)
             {
-                return symbol.Type.ToDisplayString(TypeFormat);
+                return (true, symbol.Type.ToDisplayString(TypeFormat));
             }
 
             for (var current = symbol.Type as INamedTypeSymbol; current is not null; current = current.BaseType)
             {
-                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, razorPage) && IsResolved(current.TypeArguments[0]))
+                if (SymbolEqualityComparer.Default.Equals(current.OriginalDefinition, razorPage))
                 {
-                    return current.TypeArguments[0].ToDisplayString(TypeFormat);
+                    var model = current.TypeArguments[0];
+
+                    return IsResolved(model) ? (true, model.ToDisplayString(TypeFormat)) : default;
+                }
+
+                // RazorPage<T> derives from RazorPage, which has no model argument.
+                if (SymbolEqualityComparer.Default.Equals(current, razorPage?.BaseType))
+                {
+                    return (true, null);
                 }
             }
         }
 
-        return null;
+        return default;
     }
 
     // Requesting compilation diagnostics for every probe also binds unrelated code on each edit.

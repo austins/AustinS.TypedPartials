@@ -31,7 +31,11 @@ came from. If binding fails, the generator checks the substituted `TModel` argum
 decide which directive to flag. It looks up the directive's position in the source file
 because multiple files can share a virtual path.
 
-C# edits trigger binding again. Roslyn reuses the helpers if the bindings haven't changed.
+For C# edits, `ModelBindingComparer` skips unchanged syntax trees and asks Roslyn to
+compare declarations in changed trees. Method-body edits can reuse the bindings.
+Changed files containing preprocessor directives are rebound because the comparison
+ignores directives such as `#nullable`. Changes to declarations, references or compilation
+options also trigger binding. Roslyn reuses the helpers if the bindings haven't changed.
 
 When changing the pipeline, check the `ModelScope`, `Prepare`, `Bind` and `Helpers` steps in
 [TypedPartialsGeneratorTests.IncrementalGeneration.cs](tests/AustinS.TypedPartials.Tests.Unit/TypedPartialsGeneratorTests.IncrementalGeneration.cs).

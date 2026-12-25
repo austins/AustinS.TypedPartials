@@ -25,6 +25,32 @@
             "minimumReleaseAge": "3 days"
         },
         {
+            "description": "Keep Roslyn patches for the generator separate from test dependency updates.",
+            "matchFileNames": [
+                "src/AustinS.TypedPartials/AustinS.TypedPartials.csproj"
+            ],
+            "matchPackageNames": [
+                "Microsoft.CodeAnalysis.CSharp"
+            ],
+            "groupName": null,
+            "separateMinorPatch": true
+        },
+        {
+            "description": "Skip routine Roslyn minor and major upgrades so the generator loads in the .NET 10 SDK.",
+            "matchFileNames": [
+                "src/AustinS.TypedPartials/AustinS.TypedPartials.csproj"
+            ],
+            "matchPackageNames": [
+                "Microsoft.CodeAnalysis.CSharp"
+            ],
+            "matchUpdateTypes": [
+                "minor",
+                "major"
+            ],
+            "enabled": false,
+            "automerge": false
+        },
+        {
             "description": "TUnit releases almost daily: one grouped PR a week",
             "matchDatasources": [
                 "nuget"

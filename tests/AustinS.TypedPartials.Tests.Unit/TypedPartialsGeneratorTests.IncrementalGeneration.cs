@@ -70,6 +70,125 @@ internal sealed partial class TypedPartialsGeneratorTests
     }
 
     [Test]
+    public async Task Generate_MethodBodyEdit_ReusesBindingsUntilAliasChanges(CancellationToken cancellationToken)
+    {
+        // Arrange
+        SyntaxTree Parse(string target, int value)
+        {
+            return CSharpSyntaxTree.ParseText(
+                $"global using Item = {target}.Row; class Service {{ int Get() => {value}; }}",
+                cancellationToken: cancellationToken);
+        }
+
+        var source = Parse("Models", 1);
+        var compilation = CreateCompilation(cancellationToken).AddSyntaxTrees(source);
+
+        var driver = CSharpGeneratorDriver.Create(
+            [_sut.AsSourceGenerator()],
+            [new RazorText("/Views/_Item.cshtml", "@model Item")],
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true));
+
+        // Act
+        var initial = driver.RunGenerators(compilation, cancellationToken);
+        var body = initial.RunGenerators(compilation.ReplaceSyntaxTree(source, Parse("Models", 2)), cancellationToken);
+        var changed = compilation.ReplaceSyntaxTree(source, Parse("Other", 2));
+        var updated = body.RunGenerators(changed, cancellationToken).GetRunResult();
+        var fresh = driver.RunGenerators(changed, cancellationToken).GetRunResult();
+
+        // Assert
+        var steps = body.GetRunResult().Results.Single().TrackedSteps;
+        await Assert.That(steps["Bind"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
+        await Assert.That(steps["Helpers"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
+        await Assert.That(updated.Diagnostics).IsEmpty();
+        var code = updated.GeneratedTrees.Single().ToString();
+        await Assert.That(code).Contains("ItemAsync(global::Other.Row model)");
+        await Assert.That(code).IsEqualTo(fresh.GeneratedTrees.Single().ToString());
+    }
+
+    [Test]
+    public async Task Generate_RazorEditBetweenBodyEdits_BindsNewModelAndReusesIt(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var file = new RazorText("/Views/_Item.cshtml", "@model Models.Row");
+        var first = CSharpSyntaxTree.ParseText("class A { int Get() => 1; }", cancellationToken: cancellationToken);
+        var second = CSharpSyntaxTree.ParseText("class B { int Get() => 1; }", cancellationToken: cancellationToken);
+        var compilation = CreateCompilation(cancellationToken).AddSyntaxTrees(first, second);
+
+        var driver = CSharpGeneratorDriver.Create(
+            [_sut.AsSourceGenerator()],
+            [file],
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+            .RunGenerators(compilation, cancellationToken);
+
+        // Act
+        var firstEdit = CSharpSyntaxTree.ParseText("class A { int Get() => 2; }", cancellationToken: cancellationToken);
+        var secondEdit = CSharpSyntaxTree.ParseText("class B { int Get() => 2; }", cancellationToken: cancellationToken);
+        var edited = compilation.ReplaceSyntaxTree(first, firstEdit);
+
+        var updated = driver.RunGenerators(edited, cancellationToken)
+            .ReplaceAdditionalText(file, new RazorText(file.Path, "@model Other.Row"))
+            .RunGenerators(edited, cancellationToken)
+            .RunGenerators(edited.ReplaceSyntaxTree(second, secondEdit), cancellationToken).GetRunResult();
+
+        // Assert
+        await Assert.That(updated.Diagnostics).IsEmpty();
+        await Assert.That(updated.GeneratedTrees.Single().ToString()).Contains("ItemAsync(global::Other.Row model)");
+        var steps = updated.Results.Single().TrackedSteps;
+        await Assert.That(steps["Bind"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
+    }
+
+    [Test]
+    public async Task Generate_NullableContextChanges_RecheckBindings(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var source = CSharpSyntaxTree.ParseText("class Service {}", cancellationToken: cancellationToken);
+        var compilation = CreateCompilation(cancellationToken).AddSyntaxTrees(source);
+
+        var driver = CSharpGeneratorDriver.Create(
+            [_sut.AsSourceGenerator()],
+            [new RazorText("/Views/_Item.cshtml", "@model Models.Row")],
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+            .RunGenerators(compilation, cancellationToken);
+
+        // Act
+        var directive = CSharpSyntaxTree.ParseText("#nullable enable\nclass Service {}", cancellationToken: cancellationToken);
+        var options = compilation.Options.WithNullableContextOptions(NullableContextOptions.Enable);
+        var fileEdit = driver.RunGenerators(compilation.ReplaceSyntaxTree(source, directive), cancellationToken);
+        var projectEdit = driver.RunGenerators(compilation.WithOptions(options), cancellationToken);
+
+        // Assert
+        foreach (var edit in new[] { fileEdit, projectEdit })
+        {
+            var steps = edit.GetRunResult().Results.Single().TrackedSteps;
+            await Assert.That(steps["Bind"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Unchanged);
+            await Assert.That(steps["Helpers"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
+        }
+    }
+
+    [Test]
+    public async Task Generate_ReferenceReplacement_RebindsWithoutSourceEdits(CancellationToken cancellationToken)
+    {
+        // Arrange
+        var library = CreateCompilation(cancellationToken).WithAssemblyName("Library");
+        var reference = library.ToMetadataReference();
+        var compilation = CSharpCompilation.Create("App", references: [.. library.References, reference]);
+
+        var driver = CSharpGeneratorDriver.Create(
+            [_sut.AsSourceGenerator()],
+            [new RazorText("/Views/_Item.cshtml", "@model Models.Row")])
+            .RunGenerators(compilation, cancellationToken);
+
+        // Act
+        var replacement = library.RemoveAllSyntaxTrees().ToMetadataReference();
+        var updated = driver.RunGenerators(compilation.ReplaceReference(reference, replacement), cancellationToken).GetRunResult();
+
+        // Assert
+        await Assert.That(driver.GetRunResult().GeneratedTrees.Single().ToString()).Contains("ItemAsync(global::Models.Row model)");
+        await Assert.That(updated.Diagnostics.Single().Id).IsEqualTo("ATP001");
+        await Assert.That(updated.GeneratedTrees.Single().ToString()).DoesNotContain("ItemAsync");
+    }
+
+    [Test]
     public async Task Generate_CSharpEdits_ReusesHelpersOnlyWhenModelStillResolves(CancellationToken cancellationToken)
     {
         // Arrange

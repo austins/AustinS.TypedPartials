@@ -120,7 +120,12 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
             .Select((input, token) => Prepare(input.Left, (CSharpParseOptions)input.Right, token))
             .WithTrackingName("Prepare");
 
-        var models = probes.Combine(context.CompilationProvider)
+        // Roslyn retains the last unequal value. Keep the IDE's bound symbols out of that snapshot.
+        var compilation = context.CompilationProvider
+            .Select((input, _) => input.Clone())
+            .WithComparer(new ModelBindingComparer());
+
+        var models = probes.Combine(compilation)
             .SelectMany((input, token) => Bind(input.Left, input.Right, token))
             .WithTrackingName("Bind");
 

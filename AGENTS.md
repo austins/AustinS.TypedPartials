@@ -2,6 +2,9 @@
 
 * After code changes, run `dotnet test -c Release` from the repository root. Both suites
   must pass on .NET 11. Use `--treenode-filter` for focused TUnit runs.
+* Run benchmarks only when the user explicitly requests them. Follow
+  [Benchmark the generator](DEVELOPMENT.md#benchmark-the-generator) and report
+  output differences, time and allocations against the baseline.
 * Write internal sealed test classes with public test methods and TUnit assertions.
   Mark Arrange, Act and Assert sections and pass the test's `CancellationToken` to
   cancellable operations.
@@ -18,4 +21,4 @@
 * When generated APIs, discovery rules, setup or diagnostics change, update the [README](README.md),
   [typed-partials skill](skills/typed-partials/SKILL.md) and affected [examples](src/AustinS.TypedPartials.ExampleWebApp/).
 * Follow [DEVELOPMENT.md](DEVELOPMENT.md) for builds, packaging, incremental generation and
-  skill testing. Update it when those steps or SDK requirements change.
+  skill testing. Update it when those steps, benchmarks or SDK requirements change.

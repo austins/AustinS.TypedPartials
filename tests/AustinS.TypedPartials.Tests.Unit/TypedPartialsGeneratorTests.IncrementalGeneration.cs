@@ -170,51 +170,44 @@ internal sealed partial class TypedPartialsGeneratorTests
     }
 
     [Test]
-    [Arguments(10_000, "", "", IncrementalStepRunReason.Cached)]
-    [Arguments(20, "#pragma warning disable CS0168\n", "", IncrementalStepRunReason.Cached)]
-    [Arguments(10_000, "#pragma warning disable CS0168\n", "", IncrementalStepRunReason.Unchanged)]
-    [Arguments(10_000, "if (i > 0) {\n#region Work\n", "#endregion\n}", IncrementalStepRunReason.Unchanged)]
-    public async Task Generate_BodyEditWithNullableHeader_BoundsDirectiveSearch(
+    [Arguments(10_000, "", "i++;", "", IncrementalStepRunReason.Cached)]
+    [Arguments(20, "#pragma warning disable CS0168\n", "i++;", "", IncrementalStepRunReason.Cached)]
+    [Arguments(10_000, "#pragma warning disable CS0168\n", "i++;", "", IncrementalStepRunReason.Cached)]
+    [Arguments(10_000, "if (i > 0) {\n#region Work\n", "i++;", "#endregion\n}", IncrementalStepRunReason.Cached)]
+    [Arguments(254, "switch (i) { case 1:\n", "i++;", "#pragma warning disable CS0168\nbreak; }", IncrementalStepRunReason.Cached)]
+    [Arguments(20_000, "switch (i) { case 1:\n", "i++;", "#pragma warning disable CS0168\nbreak; }", IncrementalStepRunReason.Cached)]
+    [Arguments(20_000, "switch (i) { case 1:\n", "i++;", "#nullable restore\nbreak; }", IncrementalStepRunReason.Unchanged)]
+    [Arguments(10_000, "switch (i) { case 1:\n#region Work\n", "i++;", "#endregion\nbreak; }\n#if true\n#endif\n", IncrementalStepRunReason.Unchanged)]
+    [Arguments(10_000, "#region Work\n", "i++; // #", "#endregion\n", IncrementalStepRunReason.Unchanged)]
+    public Task Generate_BodyEditWithNullableHeader_BoundsDirectiveSearch(
         int count,
         string prefix,
+        string statement,
         string suffix,
         IncrementalStepRunReason expectedBinding,
         CancellationToken cancellationToken)
     {
         // Arrange
-        var statements = string.Concat(Enumerable.Repeat("i++;\n", count));
+        var statements = string.Concat(Enumerable.Repeat(statement + "\n", count));
 
-        SyntaxTree Parse(int value)
-        {
-            return CSharpSyntaxTree.ParseText(
-                $"#nullable enable\nclass Service {{ void Run() {{ int i = {value};\n{prefix}{statements}{suffix} }} }}",
-                cancellationToken: cancellationToken);
-        }
+        return AssertDirectiveSearchAsync(prefix + statements + suffix, expectedBinding, cancellationToken);
+    }
 
-        var source = Parse(1);
-        var compilation = CreateCompilation(cancellationToken).AddSyntaxTrees(source);
-        var edited = compilation.ReplaceSyntaxTree(source, Parse(2));
+    [Test]
+    [Arguments(1, 300, IncrementalStepRunReason.Cached)]
+    [Arguments(10_000, 253, IncrementalStepRunReason.Unchanged)]
+    public Task Generate_HashesInOneComment_BoundsTriviaSearch(
+        int padding,
+        int hashes,
+        IncrementalStepRunReason expectedBinding,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        var statements = string.Concat(Enumerable.Repeat("i++;\n", 300));
+        var comments = string.Concat(Enumerable.Repeat("// padding\n", padding));
+        var body = $"#region Work\n{statements}{comments}// {new string('#', hashes)}\n#endregion\n";
 
-        var driver = CSharpGeneratorDriver.Create(
-            [_sut.AsSourceGenerator()],
-            [new RazorText("/Views/_Item.cshtml", "@model Models.Row")],
-            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
-            .RunGenerators(compilation, cancellationToken);
-
-        // Act
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        var result = driver.RunGenerators(edited, cancellationToken);
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-
-        // Assert
-        var updated = result.GetRunResult();
-        await Assert.That(updated.Diagnostics).IsEmpty();
-        var steps = updated.Results.Single().TrackedSteps;
-        await Assert.That(steps["Bind"].Single().Outputs.Single().Reason).IsEqualTo(expectedBinding);
-        await Assert.That(steps["Helpers"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
-
-        // Walking both method bodies allocates several MiB even when the binding is cached.
-        await Assert.That(allocated).IsLessThan(1_048_576L);
+        return AssertDirectiveSearchAsync(body, expectedBinding, cancellationToken);
     }
 
     [Test]
@@ -356,5 +349,44 @@ internal sealed partial class TypedPartialsGeneratorTests
         await Assert.That(code).Contains("FirstAsync(global::Other.Row model)");
         await Assert.That(code).Contains("SecondAsync(global::Other.Row model)");
         await Assert.That(code).DoesNotContain("global::Models.Row");
+    }
+
+    private async Task AssertDirectiveSearchAsync(
+        string body,
+        IncrementalStepRunReason expectedBinding,
+        CancellationToken cancellationToken)
+    {
+        // Arrange
+        SyntaxTree Parse(int value)
+        {
+            return CSharpSyntaxTree.ParseText(
+                $"#nullable enable\nclass Service {{ void Run() {{ int i = {value};\n{body} }} }}",
+                cancellationToken: cancellationToken);
+        }
+
+        var source = Parse(1);
+        var compilation = CreateCompilation(cancellationToken).AddSyntaxTrees(source);
+        var edited = compilation.ReplaceSyntaxTree(source, Parse(2));
+
+        var driver = CSharpGeneratorDriver.Create(
+            [_sut.AsSourceGenerator()],
+            [new RazorText("/Views/_Item.cshtml", "@model Models.Row")],
+            driverOptions: new GeneratorDriverOptions(IncrementalGeneratorOutputKind.None, trackIncrementalGeneratorSteps: true))
+            .RunGenerators(compilation, cancellationToken);
+
+        // Act
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var result = driver.RunGenerators(edited, cancellationToken);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert
+        var updated = result.GetRunResult();
+        await Assert.That(updated.Diagnostics).IsEmpty();
+        var steps = updated.Results.Single().TrackedSteps;
+        await Assert.That(steps["Bind"].Single().Outputs.Single().Reason).IsEqualTo(expectedBinding);
+        await Assert.That(steps["Helpers"].Single().Outputs.Single().Reason).IsEqualTo(IncrementalStepRunReason.Cached);
+
+        // Walking both method bodies allocates several MiB even when the binding is cached.
+        await Assert.That(allocated).IsLessThan(1_048_576L);
     }
 }

@@ -10,6 +10,8 @@ namespace AustinS.TypedPartials;
 /// </summary>
 internal sealed class ModelBindingComparer : IEqualityComparer<Compilation>
 {
+    private const int DirectiveSearchLimit = 256;
+
     /// <summary>Determines whether the generator can reuse model bindings across two compilations.</summary>
     /// <param name="x">The first compilation.</param>
     /// <param name="y">The second compilation.</param>
@@ -80,32 +82,94 @@ internal sealed class ModelBindingComparer : IEqualityComparer<Compilation>
     {
         header = null;
 
-        // Reverse directive searches can be quadratic in nested blocks. Bound the forward walk
-        // before Roslyn materializes every statement in a large directive-bearing block.
-        var remainingStatements = 256;
+        // Reverse directive searches can be quadratic in nested blocks. A forward search can
+        // allocate a syntax node for every statement in a large block or switch section.
+        // Switch to token lookups after the budget runs out so harmless directives can still reuse bindings.
+        var remainingStatements = DirectiveSearchLimit;
         foreach (var node in root.DescendantNodes(static n => n.ContainsDirectives, descendIntoTrivia: true))
         {
             switch (node)
             {
                 case BlockSyntax { ContainsDirectives: true } block:
                     remainingStatements -= block.Statements.Count;
-                    if (remainingStatements < 0)
-                    {
-                        return false;
-                    }
-
                     break;
-                case RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax or PragmaWarningDirectiveTriviaSyntax:
+                case SwitchSectionSyntax { ContainsDirectives: true } section:
+                    remainingStatements -= section.Statements.Count;
                     break;
                 case NullableDirectiveTriviaSyntax { ContainsDiagnostics: false } nullable
                     when header is null && nullable.SpanStart < root.GetFirstToken(includeZeroWidth: true).SpanStart:
                     header = nullable;
                     break;
-                case DirectiveTriviaSyntax:
+                case DirectiveTriviaSyntax directive when !IsNonBindingDirective(directive.Kind()):
                     return false;
+            }
+
+            if (remainingStatements < 0)
+            {
+                return CheckRemainingDirectives(root, node.FullSpan.Start);
             }
         }
 
         return true;
+    }
+
+    private static bool CheckRemainingDirectives(SyntaxNode root, int start)
+    {
+        if (!root.SyntaxTree.TryGetText(out var text))
+        {
+            return false;
+        }
+
+        // Search in chunks to avoid copying the entire file.
+        var remaining = DirectiveSearchLimit;
+        var buffer = new char[1024];
+        while (start < text.Length)
+        {
+            var count = Math.Min(buffer.Length, text.Length - start);
+            text.CopyTo(start, buffer, 0, count);
+            var index = Array.IndexOf(buffer, '#', 0, count);
+            if (index < 0)
+            {
+                start += count;
+                continue;
+            }
+
+            // Looking inside trivia for each '#' can rescan a long comment list many times.
+            // Check the owning token once, including any directives after the comment.
+            var token = root.FindToken(start + index);
+            if (--remaining < 0 || (token.ContainsDirectives &&
+                (!CheckTrivia(token.LeadingTrivia, ref remaining) || !CheckTrivia(token.TrailingTrivia, ref remaining))))
+            {
+                return false;
+            }
+
+            start = token.FullSpan.End;
+        }
+
+        return true;
+    }
+
+    private static bool CheckTrivia(SyntaxTriviaList list, ref int remaining)
+    {
+        remaining -= list.Count;
+        if (remaining < 0)
+        {
+            return false;
+        }
+
+        foreach (var trivia in list)
+        {
+            if (trivia.HasStructure && !IsNonBindingDirective(trivia.Kind()))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsNonBindingDirective(SyntaxKind kind)
+    {
+        return kind is SyntaxKind.RegionDirectiveTrivia or SyntaxKind.EndRegionDirectiveTrivia or SyntaxKind.PragmaWarningDirectiveTrivia;
     }
 }

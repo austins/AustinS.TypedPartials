@@ -5,6 +5,7 @@ on:
         branches: [ main ]
         paths:
             - '.editorconfig'
+            - '.github/actions/setup-dotnet-environment/action.yml'
             - '*.slnx'
             - 'Directory.Build.props'
             - 'global.json'

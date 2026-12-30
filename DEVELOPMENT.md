@@ -50,9 +50,12 @@ checks them separately. It allows regions, `#pragma warning` and a single unchan
 `#nullable` before the first token. Other directives in a changed file, including
 `#if` and mid-file `#nullable`, trigger rebinding.
 
-The search skips blocks without directives. In each version of the file, the generator
-counts statements across blocks that contain directives. If the total exceeds 256,
-it stops searching and rebinds the models.
+For each version of the file, the generator counts statements in blocks and
+`switch` sections that contain directives. If the total exceeds 256, it searches
+the remaining text for `#` instead of creating a syntax node for every statement.
+It checks each matching token once, even if a comment contains many `#` characters.
+The generator rebinds the models if the text is unavailable or the search would
+visit more than 256 tokens and trivia items (such as comments and whitespace) in total.
 
 ### Helper generation and tests
 
@@ -63,8 +66,53 @@ and their locations update independently.
 
 When changing the pipeline, check `ModelScope`, `ProbeField`, `Prepare`, `Bind` and
 `Helpers` in the [incremental generation tests](tests/AustinS.TypedPartials.Tests.Unit/TypedPartialsGeneratorTests.IncrementalGeneration.cs).
-The tests check which steps Roslyn reused. They also measure allocations for edits
-inside large methods to catch cases where a cache hit still scans the whole file.
+The tests check which steps Roslyn reused and how much memory the generator
+allocated during edits inside large methods.
+
+## Benchmark the generator
+
+Benchmarks are separate from the required test run. Run them only on request.
+Start with the affected edit and an ordinary C# method-body edit as a control.
+For a full comparison, cover the scenarios below. Look at previous performance
+PRs for examples of project sizes, benchmark settings and how to report results.
+
+### Set up the comparison
+
+1. Record the baseline commit. Build that revision and the candidate in Release
+   into separate directories. Use BenchmarkDotNet and Roslyn in a temporary
+   console project outside the repository. Run each generator in a separate
+   process on the same machine with the same runtime, dependencies and inputs.
+2. For each incremental case, run `CSharpGeneratorDriver` once before the edit.
+   Keep the returned driver and apply one edit. Measure `RunGenerators` starting
+   from that same pre-edit state each time. For clean generation, start with a
+   driver that has never run. Keep input construction outside the timed operation.
+3. Before timing, compare the candidate's incremental output with a fresh run
+   and the baseline. Check the generated source and diagnostic IDs, messages and
+   locations. Investigate any unexpected difference before interpreting timings.
+4. Use `MemoryDiagnoser` and report mean time and allocated bytes per generator
+   run. Repeat apparent regressions in reverse order. Record the versions and
+   settings with the results. These measurements exclude the rest of the build.
+
+### Scenarios
+
+Vary the number of partials. Test projects where each partial has its own model
+and projects where several partials share a model.
+
+* Edit a C# method body without directives. Repeat the edit with `#region`, an
+  unchanged `#nullable` header, `#pragma warning` and `#if`, one at a time.
+* Change a method signature.
+* Change only Razor markup, then test a separate edit to one `@model`.
+* Add an unused `@using` to one view. Run once with views that share a model
+  interleaved and once with those views grouped together.
+* Add an unused `@using` to `_ViewImports.cshtml`.
+* Run clean generation.
+
+For directive changes, also test fresh and incrementally updated C# trees.
+Try nested blocks and unbraced `switch` sections just below and above the
+statement limit, then repeat with much larger methods. Include a late
+`#nullable restore` and a long comment list with many `#` characters. Measure
+the whole generator: skipping a syntax walk can cost more if it forces every
+model to bind again.
 
 ## Try the NuGet package
 

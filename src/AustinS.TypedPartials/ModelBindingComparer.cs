@@ -1,5 +1,6 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace AustinS.TypedPartials;
 
@@ -14,7 +15,7 @@ internal sealed class ModelBindingComparer : IEqualityComparer<Compilation>
     /// <param name="y">The second compilation.</param>
     /// <returns>
     /// <see langword="true"/> if the compilations are identical or their binding inputs match
-    /// and Roslyn considers the declarations in each changed, directive-free tree equivalent.
+    /// and Roslyn considers the declarations in each changed tree equivalent.
     /// </returns>
     public bool Equals(Compilation? x, Compilation? y)
     {
@@ -47,9 +48,8 @@ internal sealed class ModelBindingComparer : IEqualityComparer<Compilation>
                 continue;
             }
 
-            // Top-level equivalence ignores trivia, including directives such as #nullable.
             if (oldTree.FilePath != newTree.FilePath || oldTree.Options != newTree.Options ||
-                oldTree.GetRoot().ContainsDirectives || newTree.GetRoot().ContainsDirectives ||
+                !CompatibleDirectives(oldTree.GetRoot(), newTree.GetRoot()) ||
                 !oldTree.IsEquivalentTo(newTree, topLevel: true))
             {
                 return false;
@@ -63,5 +63,49 @@ internal sealed class ModelBindingComparer : IEqualityComparer<Compilation>
     public int GetHashCode(Compilation obj)
     {
         return obj.ExternalReferences.GetHashCode();
+    }
+
+    private static bool CompatibleDirectives(SyntaxNode left, SyntaxNode right)
+    {
+        if (!left.ContainsDirectives && !right.ContainsDirectives)
+        {
+            return true;
+        }
+
+        return TryGetNullableHeader(left, out var first) && TryGetNullableHeader(right, out var second) &&
+            (first is null ? second is null : first.IsEquivalentTo(second));
+    }
+
+    private static bool TryGetNullableHeader(SyntaxNode root, out NullableDirectiveTriviaSyntax? header)
+    {
+        header = null;
+
+        // Reverse directive searches can be quadratic in nested blocks. Bound the forward walk
+        // before Roslyn materializes every statement in a large directive-bearing block.
+        var remainingStatements = 256;
+        foreach (var node in root.DescendantNodes(static n => n.ContainsDirectives, descendIntoTrivia: true))
+        {
+            switch (node)
+            {
+                case BlockSyntax { ContainsDirectives: true } block:
+                    remainingStatements -= block.Statements.Count;
+                    if (remainingStatements < 0)
+                    {
+                        return false;
+                    }
+
+                    break;
+                case RegionDirectiveTriviaSyntax or EndRegionDirectiveTriviaSyntax or PragmaWarningDirectiveTriviaSyntax:
+                    break;
+                case NullableDirectiveTriviaSyntax { ContainsDiagnostics: false } nullable
+                    when header is null && nullable.SpanStart < root.GetFirstToken(includeZeroWidth: true).SpanStart:
+                    header = nullable;
+                    break;
+                case DirectiveTriviaSyntax:
+                    return false;
+            }
+        }
+
+        return true;
     }
 }

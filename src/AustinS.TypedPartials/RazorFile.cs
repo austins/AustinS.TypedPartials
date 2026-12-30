@@ -205,6 +205,11 @@ internal sealed class RazorFile : IEquatable<RazorFile>
     /// <inheritdoc />
     public bool Equals(RazorFile? other)
     {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+
         return other is not null
                && Path == other.Path
                && FilePath == other.FilePath

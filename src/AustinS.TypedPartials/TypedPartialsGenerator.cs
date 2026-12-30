@@ -95,13 +95,17 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
             }
         });
 
-        var parsed = inputs
-            .Where(input => input.Path is not null)
-            .Select((input, token) => RazorFile.Read(input.File, input.Path!, token))
-            .Where(input => input.File is not null);
+        var parsed = inputs.SelectMany((input, token) =>
+        {
+            var result = input.Path is null ? default : RazorFile.Read(input.File, input.Path, token);
+
+            return result.File is null
+                ? ImmutableArray<(RazorFile File, Location? Model, Location? Inherits)>.Empty
+                : [(result.File, result.Model, result.Inherits)];
+        });
 
         // Source positions can change on markup edits without changing any helper.
-        var files = parsed.Select((input, _) => input.File!);
+        var files = parsed.Select((input, _) => input.File);
 
         var imports = files.Where(file => file.IsImport).Collect()
             .Select((items, _) => items.ToLookup(file => file.Directory, StringComparer.Ordinal));
@@ -116,8 +120,21 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
             })
             .WithTrackingName("ModelScope");
 
-        var probes = views.Collect().Combine(context.ParseOptionsProvider)
-            .Select((input, token) => Prepare(input.Left, (CSharpParseOptions)input.Right, token))
+        var groups = views.Collect().Combine(context.ParseOptionsProvider)
+            .Select((input, _) =>
+            {
+                var options = (CSharpParseOptions)input.Right;
+
+                return (Probes: GroupViews(input.Left, options), Options: options);
+            });
+
+        // Probe syntax depends on the type text and parse options, not the scope or the views that use it.
+        var fields = groups.SelectMany((group, _) => group.Probes.Select(p => (p.Index, p.Model, p.Inherits, group.Options)))
+            .Select((probe, _) => CreateField(probe))
+            .WithTrackingName("ProbeField");
+
+        var probes = groups.Combine(fields.Collect())
+            .Select((input, token) => Prepare(input.Left.Probes, input.Right, input.Left.Options, token))
             .WithTrackingName("Prepare");
 
         // Roslyn retains the last unequal value. Keep the IDE's bound symbols out of that snapshot.
@@ -137,14 +154,14 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
                 .ToLookup(error => error.File, error => (error.Error, error.Type)));
 
         context.RegisterSourceOutput(
-            parsed.Combine(errors).Where(input => input.Right.Contains(input.Left.File!)),
+            parsed.Combine(errors).Where(input => input.Right.Contains(input.Left.File)),
             (output, input) =>
             {
                 var file = input.Left;
-                foreach (var (error, type) in input.Right[file.File!].Distinct())
+                foreach (var (error, type) in input.Right[file.File].Distinct())
                 {
                     var location = error == BindingError.Model ? file.Model : file.Inherits;
-                    output.ReportDiagnostic(Diagnostic.Create(UnknownModel, location, type, file.File!.Path));
+                    output.ReportDiagnostic(Diagnostic.Create(UnknownModel, location, type, file.File.Path));
                 }
             });
 
@@ -158,13 +175,16 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
             }
         });
 
-        context.RegisterSourceOutput(models.Collect().WithTrackingName("Helpers"), Generate);
+        var helpers = models.Collect()
+            .WithComparer(new HelperComparer())
+            .WithTrackingName("Helpers");
+
+        context.RegisterSourceOutput(helpers, Generate);
     }
 
-    private static ImmutableArray<ProbeBatch> Prepare(
+    private static ModelProbe[] GroupViews(
         ImmutableArray<(RazorFile File, (RazorFile Model, RazorFile Inherits) Origins, string? Scope, string? Model, string? Inherits)> views,
-        CSharpParseOptions options,
-        CancellationToken cancellationToken)
+        CSharpParseOptions options)
     {
         if (options.LanguageVersion < LanguageVersion.CSharp14)
         {
@@ -172,28 +192,34 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         }
 
         // Views with identical scopes and model syntax only need to be bound once.
-        var probes = views.OrderBy(view => view.File.Path, StringComparer.Ordinal)
+        return views.OrderBy(view => view.File.Path, StringComparer.Ordinal)
             .GroupBy(view => (view.Scope, view.Model, view.Inherits))
-            .Select((group, index) => new
-            {
-                group.Key.Scope,
-                Probe = new ModelProbe(
-                    index,
-                    [.. group.Select(input => input.File)],
-                    [.. group.Select(input => input.Origins)],
-                    group.Key.Model,
-                    group.Key.Inherits),
-            });
+            .Select((group, index) => new ModelProbe(
+                index,
+                [.. group.Select(input => input.File)],
+                [.. group.Select(input => input.Origins)],
+                group.Key.Model,
+                group.Key.Inherits,
+                group.Key.Scope))
+            .ToArray();
+    }
 
+    private static ImmutableArray<ProbeBatch> Prepare(
+        ModelProbe[] probes,
+        ImmutableArray<FieldDeclarationSyntax?> fields,
+        CSharpParseOptions options,
+        CancellationToken cancellationToken)
+    {
         // Share the namespace, usings and semantic model without changing the order of generated helpers.
-        return probes.GroupBy(p => p.Scope, p => p.Probe)
-            .Select(group => PrepareBatch(group.Key, [.. group], options, cancellationToken))
+        return probes.GroupBy(p => p.Scope)
+            .Select(group => PrepareBatch(group.Key, [.. group], fields, options, cancellationToken))
             .ToImmutableArray();
     }
 
     private static ProbeBatch PrepareBatch(
         string? scope,
         ModelProbe[] probes,
+        ImmutableArray<FieldDeclarationSyntax?> declarations,
         CSharpParseOptions options,
         CancellationToken cancellationToken)
     {
@@ -212,7 +238,7 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         for (var i = 0; i < probes.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            fields[i] = CreateField(probes[i], options);
+            fields[i] = declarations[probes[i].Index]!;
         }
 
         var declaration = SyntaxFactory.ClassDeclaration(FormattableString.Invariant($"__TypedPartialsProbe{probes[0].Index}"))
@@ -229,17 +255,22 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         return new ProbeBatch((ClassDeclarationSyntax)treeNamespace.Members.Last(), probes);
     }
 
-    private static FieldDeclarationSyntax CreateField(ModelProbe probe, CSharpParseOptions options)
+    private static FieldDeclarationSyntax? CreateField((int Index, string? Model, string? Inherits, CSharpParseOptions Options) probe)
     {
+        if (probe.Model is null && probe.Inherits is null)
+        {
+            return null;
+        }
+
         // Parse types separately so an incomplete directive cannot consume the next declaration.
-        var type = SyntaxFactory.ParseTypeName(probe.Inherits ?? probe.Model!, options: options);
+        var type = SyntaxFactory.ParseTypeName(probe.Inherits ?? probe.Model!, options: probe.Options);
 
         // Razor substitutes only the literal trailing <TModel>, not nested or multiple arguments.
         if (probe.Inherits?.EndsWith("<TModel>", StringComparison.Ordinal) == true &&
             type.GetLastToken().GetPreviousToken().Parent is IdentifierNameSyntax placeholder)
         {
             // Retain the substituted argument so binding can distinguish model failures from base failures.
-            var model = SyntaxFactory.ParseTypeName(probe.Model ?? "dynamic", options: options)
+            var model = SyntaxFactory.ParseTypeName(probe.Model ?? "dynamic", options: probe.Options)
                 .WithAdditionalAnnotations(ModelArgument);
 
             type = type.ReplaceNode(placeholder, model);
@@ -482,6 +513,37 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         folder.Methods.Add(method, new PartialView(file, type));
     }
 
+    // Preserve collision order and physical diagnostic paths, but ignore how a view's type was resolved.
+    private sealed class HelperComparer : IEqualityComparer<ImmutableArray<(ModelProbe Probe, string? Type, BindingError Error)>>
+    {
+        public bool Equals(
+            ImmutableArray<(ModelProbe Probe, string? Type, BindingError Error)> x,
+            ImmutableArray<(ModelProbe Probe, string? Type, BindingError Error)> y)
+        {
+            return x == y || Helpers(x).SequenceEqual(Helpers(y));
+        }
+
+        public int GetHashCode(ImmutableArray<(ModelProbe Probe, string? Type, BindingError Error)> obj)
+        {
+            return Helpers(obj).FirstOrDefault().GetHashCode();
+        }
+
+        private static IEnumerable<(string Path, string FilePath, string? Type)> Helpers(
+            ImmutableArray<(ModelProbe Probe, string? Type, BindingError Error)> models)
+        {
+            foreach (var (probe, type, error) in models)
+            {
+                if (error == BindingError.None)
+                {
+                    foreach (var file in probe.Views)
+                    {
+                        yield return (file.Path, file.FilePath, type);
+                    }
+                }
+            }
+        }
+    }
+
     private sealed class ProbeBatch(ClassDeclarationSyntax? declaration, ModelProbe[] probes)
     {
         public ClassDeclarationSyntax? Declaration { get; } = declaration;
@@ -494,8 +556,11 @@ public sealed class TypedPartialsGenerator : IIncrementalGenerator
         RazorFile[] views,
         (RazorFile Model, RazorFile Inherits)[] origins,
         string? model,
-        string? inherits)
+        string? inherits,
+        string? scope)
     {
+        public string? Scope { get; } = scope;
+
         public int Index { get; } = index;
 
         public bool RequiresBinding => Model is not null || Inherits is not null;
